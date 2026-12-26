@@ -9,6 +9,8 @@ import base64
 import binascii
 import collections
 import html
+import os
+from io import UnsupportedOperation
 
 from django.conf import settings
 from django.core.exceptions import (
@@ -141,6 +143,19 @@ class MultiPartParser:
 
         encoding = self._encoding
         handlers = self._upload_handlers
+
+        # Content-Length can be absent, malformed, or wrong (e.g.
+        # `Transfer-Encoding: chunked` on ASGI), so for seekable streams use
+        # the actual size of the body.
+        body_stream = getattr(self._input_data, "_stream", self._input_data)
+        try:
+            self._content_length = body_stream.seek(0, os.SEEK_END)
+        except (UnsupportedOperation, AttributeError):
+            # Cannot seek; keep the Content-Length value. On WSGI the stream
+            # enforces it.
+            pass
+        else:
+            body_stream.seek(0)
 
         # HTTP spec says that Content-Length >= 0 is valid
         # handling content-length == 0 before continuing

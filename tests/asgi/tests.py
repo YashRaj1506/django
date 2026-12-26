@@ -1009,6 +1009,36 @@ class MaxMemorySizeASGITests(SimpleTestCase):
         self.addCleanup(uploaded.close)
         self.assertEqual(uploaded.read(), file_content)
 
+    def test_multipart_without_usable_content_length(self):
+        body = (
+            b"--testboundary\r\n"
+            b'Content-Disposition: form-data; name="title"\r\n'
+            b"\r\n"
+            b"hello\r\n"
+            b"--testboundary\r\n"
+            b'Content-Disposition: form-data; name="file"; filename="test.txt"\r\n'
+            b"Content-Type: text/plain\r\n"
+            b"\r\n"
+            b"file-data\r\n"
+            b"--testboundary--\r\n"
+        )
+        for content_length in (None, 0, "10,20"):
+            with self.subTest(content_length=content_length):
+                request = self.make_request(
+                    body,
+                    content_type=b"multipart/form-data; boundary=testboundary",
+                    content_length=content_length,
+                )
+                self.assertEqual(request.POST.dict(), {"title": "hello"})
+                self.assertEqual(request.FILES["file"].read(), b"file-data")
+
+    def test_multipart_empty_body_without_content_length(self):
+        request = self.make_request(
+            b"", content_type=b"multipart/form-data; boundary=testboundary"
+        )
+        self.assertEqual(request.POST.dict(), {})
+        self.assertEqual(request.FILES.dict(), {})
+
     async def test_read_body_buffers_all_chunks(self):
         # read_body() consumes all chunks regardless of
         # DATA_UPLOAD_MAX_MEMORY_SIZE; the limit is enforced later when
